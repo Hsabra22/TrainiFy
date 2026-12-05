@@ -12,4 +12,4 @@ export default async function ProgramDetailsPage({params}:{params:Promise<{day:s
             <ProgramDetails day={(await params).day}  />
         </Suspense>
     )
-}
+} 
