@@ -2,26 +2,35 @@ import "server-only";
 import Groq from "groq-sdk";
 import type { ZodType } from "zod";
 import { ApiError } from "@/lib/errors";
-import { toStrictJsonSchema } from "./json-schema";
+import { buildSchemas, sanitizeToSchema } from "./json-schema";
 
 /**
- * Groq free-tier models. Each one has its own rate limits (about 1,000
- * requests/day and 8,000 tokens/min each on the free plan), so when one is
- * rate-limited or fails we move on to the next instead of failing the request.
- *
- *  - quality: short outputs (analysis) — the large model gives better reasoning.
- *  - long:    long structured outputs (4-week programs) — gpt-oss-20b reliably
- *             finishes the full document inside the token budget; 120b tends to
- *             spend the budget thinking and truncate.
+ * Groq free-tier models and their per-minute budgets. Each model has its own
+ * limits, so when one is rate-limited or fails we move on to the next.
+ *   - gpt-oss-20b / 120b: 8,000 tokens per minute (prompt + max_tokens).
+ *   - qwen3.8-27b: only 1,000 OUTPUT tokens per minute → short outputs only.
  */
-export const MODEL_CHAINS = {
-  quality: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
-  long: ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
+const MODELS = {
+  "openai/gpt-oss-120b": { tpm: 8000, maxOutput: 8000 },
+  "openai/gpt-oss-20b": { tpm: 8000, maxOutput: 8000 },
+  "qwen/qwen3.8-27b": { tpm: 6000, maxOutput: 1000 },
 } as const;
+type ModelId = keyof typeof MODELS;
+
+/**
+ *  - quality: short/medium outputs (analysis, meal plans) — the large model reasons better.
+ *  - long:    the training plan (~2-3k output tokens). gpt-oss-20b reliably finishes it;
+ *             120b sometimes spends the budget thinking and truncates; qwen’s 1k
+ *             output cap can’t fit it at all.
+ */
+export const MODEL_CHAINS: Record<"quality" | "long", ModelId[]> = {
+  quality: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+  long: ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
+};
 type ModelChain = keyof typeof MODEL_CHAINS;
 
-/** Extra tries with validation feedback when the JSON is valid but breaks our Zod rules. */
-const MAX_REPAIRS = 2;
+/** Extra tries with validation feedback when the JSON is valid but still breaks our rules. */
+const MAX_REPAIRS = 1;
 
 let client: Groq | null = null;
 function getClient(): Groq {
@@ -33,10 +42,13 @@ function getClient(): Groq {
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
+/** Rough token estimate (≈3.5 chars/token) — only used to avoid requests Groq would reject as too large. */
+const estimateTokens = (messages: ChatMessage[]) => Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 3.5) + 50;
+
 /**
  * Asks the model for JSON constrained to the schema (Groq strict structured
- * outputs), validates it again with Zod and retries with the validation errors
- * when needed. Never returns unvalidated data.
+ * outputs), nudges cosmetic overflows back into limits, validates with Zod and
+ * retries when needed. Never returns unvalidated data.
  */
 export async function generateStructured<T>(options: {
   system: string;
@@ -50,7 +62,7 @@ export async function generateStructured<T>(options: {
 }): Promise<{ data: T; model: string }> {
   const groq = getClient();
   const models = MODEL_CHAINS[options.chain ?? "quality"];
-  const jsonSchema = toStrictJsonSchema(options.schema);
+  const { full, strict } = buildSchemas(options.schema);
   const base: ChatMessage[] = [
     { role: "system", content: options.system },
     { role: "user", content: options.user },
@@ -61,18 +73,26 @@ export async function generateStructured<T>(options: {
   let rateLimited = 0;
   let lastProblem = "unknown error";
 
+  const nextModel = () => {
+    modelIndex++;
+    repairs = 0;
+    messages = [...base];
+  };
+
   while (modelIndex < models.length) {
     const model = models[modelIndex];
+    const limits = MODELS[model];
+    const maxTokens = Math.min(options.maxTokens ?? 4000, limits.maxOutput);
     let content: string;
     try {
       const completion = await groq.chat.completions.create({
         model,
         messages,
         temperature: options.temperature ?? 0.4,
-        max_tokens: options.maxTokens ?? 4000,
+        max_tokens: maxTokens,
         response_format: {
           type: "json_schema",
-          json_schema: { name: options.name ?? "result", schema: jsonSchema, strict: true },
+          json_schema: { name: options.name ?? "result", schema: strict, strict: true },
         },
         // reasoning models: keep thinking short (saves tokens) and out of the content
         reasoning_effort: model.startsWith("qwen/") ? "none" : "low",
@@ -83,16 +103,15 @@ export async function generateStructured<T>(options: {
       const status = (error as { status?: number }).status;
       if (status === 401 || status === 403) throw new ApiError("The AI provider rejected the API key.", 503);
       // rate limit, truncated/invalid generation, missing model or outage: next model
-      if (status === 429) rateLimited++;
+      if (status === 429 || status === 413) rateLimited++;
       lastProblem = `${model}: ${(error as Error).message.slice(0, 300)}`;
-      modelIndex++;
-      repairs = 0;
-      messages = [...base];
+      console.warn(`[ai] ${lastProblem}`);
+      nextModel();
       continue;
     }
 
     try {
-      const parsed = options.schema.safeParse(JSON.parse(content));
+      const parsed = options.schema.safeParse(sanitizeToSchema(JSON.parse(content), full));
       if (parsed.success) return { data: parsed.data, model };
       lastProblem = parsed.error.issues
         .slice(0, 6)
@@ -101,19 +120,20 @@ export async function generateStructured<T>(options: {
     } catch (error) {
       lastProblem = (error as Error).message;
     }
+    console.warn(`[ai] ${model} returned invalid data: ${lastProblem}`);
 
-    if (repairs >= MAX_REPAIRS) {
-      modelIndex++;
-      repairs = 0;
-      messages = [...base];
-      continue;
+    const repair: ChatMessage[] = [
+      ...messages,
+      { role: "assistant", content },
+      { role: "user", content: `Your previous JSON broke these rules: ${lastProblem}. Return the complete corrected JSON object.` },
+    ];
+    // Only repair when the follow-up fits the per-minute token budget; otherwise try the next model fresh.
+    if (repairs < MAX_REPAIRS && estimateTokens(repair) + maxTokens < limits.tpm) {
+      repairs++;
+      messages = repair;
+    } else {
+      nextModel();
     }
-    repairs++;
-    messages.push({ role: "assistant", content: content.slice(0, 12000) });
-    messages.push({
-      role: "user",
-      content: `Your previous JSON broke these rules: ${lastProblem}. Return the complete corrected JSON object.`,
-    });
   }
 
   console.error("[ai] structured generation failed:", lastProblem);

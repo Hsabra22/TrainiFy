@@ -1,16 +1,24 @@
 import { z } from "zod";
 import type { Tables } from "./database.types";
-import { dayPayloadSchema } from "./program.types";
+import { dayPayloadSchema, mealPayloadSchema, workoutPayloadSchema } from "./program.types";
 
-/**
- * What the model must return for a monthly program: a validated 7-day template
- * plus explicit week-by-week progression, which the server expands into 4 weeks.
+/*
+ * AI program generation is split into two small requests that run in parallel
+ * (a long single JSON document is unreliable on free-tier models):
+ *   1. training plan — 7-day workout template + week-by-week progression
+ *   2. meal plan     — one training-day menu and one rest-day menu
+ * The server merges them into a 7-day template and expands it into 4 weeks.
  */
-export const aiTemplateDaySchema = dayPayloadSchema.extend({
+export const aiTrainingDaySchema = z.object({
   day_number: z.coerce.number().int().min(1).max(7),
+  title: z.string().trim().min(1).max(120),
+  day_type: z.enum(["training", "rest", "active_recovery"]),
+  workout_focus: z.string().trim().max(120).nullable(),
+  notes: z.string().trim().max(500).nullable(),
+  workouts: z.array(workoutPayloadSchema).max(3),
 });
 
-export const aiProgramSchema = z.object({
+export const aiTrainingPlanSchema = z.object({
   title: z.string().trim().min(2).max(120),
   summary: z.string().trim().min(10).max(1200),
   weeks: z
@@ -22,9 +30,32 @@ export const aiProgramSchema = z.object({
       }),
     )
     .length(4),
-  days: z.array(aiTemplateDaySchema).length(7),
+  days: z.array(aiTrainingDaySchema).length(7),
 });
-export type AiProgram = z.output<typeof aiProgramSchema>;
+export type AiTrainingPlan = z.output<typeof aiTrainingPlanSchema>;
+
+const aiDayMenuSchema = z.object({
+  target_calories: z.coerce.number().int().min(0).max(10000),
+  meals: z.array(mealPayloadSchema).min(1).max(8),
+});
+
+export const aiMealPlanSchema = z.object({
+  nutrition_notes: z.string().trim().max(600),
+  training_day: aiDayMenuSchema,
+  rest_day: aiDayMenuSchema,
+});
+export type AiMealPlan = z.output<typeof aiMealPlanSchema>;
+
+/** The merged 7-day template the server expands into 4 weeks. */
+export const aiTemplateDaySchema = dayPayloadSchema.extend({
+  day_number: z.coerce.number().int().min(1).max(7),
+});
+export interface AiProgram {
+  title: string;
+  summary: string;
+  weeks: AiTrainingPlan["weeks"];
+  days: z.output<typeof aiTemplateDaySchema>[];
+}
 
 export const generateProgramRequestSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

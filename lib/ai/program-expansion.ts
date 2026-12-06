@@ -1,5 +1,31 @@
-import type { AiProgram } from "@/types/ai.types";
+import type { AiMealPlan, AiProgram, AiTrainingPlan } from "@/types/ai.types";
 import type { DayPayloadValues } from "@/types/program.types";
+
+/**
+ * Merges the two AI parts into one 7-day template: training days get the
+ * training-day menu, rest/active-recovery days get the rest-day menu, and each
+ * timed workout becomes a calendar activity.
+ */
+export function mergeAiPlans(training: AiTrainingPlan, nutrition: AiMealPlan): AiProgram {
+  return {
+    title: training.title,
+    summary: `${training.summary} ${nutrition.nutrition_notes}`.trim().slice(0, 1200),
+    weeks: training.weeks,
+    days: training.days.map((day) => {
+      const menu = day.day_type === "training" ? nutrition.training_day : nutrition.rest_day;
+      const workouts = day.day_type === "rest" ? [] : day.workouts;
+      return {
+        ...day,
+        workouts,
+        target_calories: menu.target_calories,
+        activities: workouts
+          .filter((workout) => workout.start_time)
+          .map((workout) => ({ activity: workout.name.slice(0, 80), start_time: workout.start_time, end_time: workout.end_time })),
+        meals: menu.meals,
+      };
+    }),
+  };
+}
 
 const MIN_CALORIES = 1200;
 const MAX_CALORIES = 4500;

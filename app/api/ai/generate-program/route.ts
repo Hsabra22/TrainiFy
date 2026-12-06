@@ -4,10 +4,10 @@ import { ApiError } from "@/lib/errors";
 import { assertSameOrigin, handleRouteError, ok, parseBody } from "@/lib/http/api-response";
 import { requireApiUser } from "@/lib/auth/session";
 import { generateStructured } from "@/lib/ai/groq";
-import { buildProgramPrompt } from "@/lib/ai/prompts";
-import { expandAiProgram } from "@/lib/ai/program-expansion";
+import { buildMealPrompt, buildTrainingPrompt } from "@/lib/ai/prompts";
+import { expandAiProgram, mergeAiPlans } from "@/lib/ai/program-expansion";
 import { withAiQuota } from "@/lib/ai/quota";
-import { aiProgramSchema, generateProgramRequestSchema } from "@/types/ai.types";
+import { aiMealPlanSchema, aiTrainingPlanSchema, generateProgramRequestSchema } from "@/types/ai.types";
 import type { Json } from "@/types/database.types";
 
 export const maxDuration = 120;
@@ -47,18 +47,32 @@ export async function POST(req: NextRequest) {
 
     // 1 generation per user per hour (enforced in Postgres); refunded if the AI or save fails.
     const programId = await withAiQuota(db, "generate_program", async () => {
-      const prompt = buildProgramPrompt(profile, body.notes);
-      const { data: aiProgram } = await generateStructured({
-        system: prompt.system,
-        user: prompt.user,
-        schema: aiProgramSchema,
-        name: "monthly_program",
-        chain: "long",
-        temperature: 0.5,
-        maxTokens: 5500,
-      });
+      // Two small requests in parallel on different models (each model has its own
+      // free-tier token budget) — far more reliable than one long JSON document.
+      const trainingPrompt = buildTrainingPrompt(profile, body.notes);
+      const mealPrompt = buildMealPrompt(profile, body.notes);
+      const [training, nutrition] = await Promise.all([
+        generateStructured({
+          system: trainingPrompt.system,
+          user: trainingPrompt.user,
+          schema: aiTrainingPlanSchema,
+          name: "training_plan",
+          chain: "long",
+          temperature: 0.5,
+          maxTokens: 3500,
+        }),
+        generateStructured({
+          system: mealPrompt.system,
+          user: mealPrompt.user,
+          schema: aiMealPlanSchema,
+          name: "meal_plan",
+          chain: "quality",
+          temperature: 0.5,
+          maxTokens: 3000,
+        }),
+      ]);
 
-      const payload = expandAiProgram(aiProgram, body.startDate);
+      const payload = expandAiProgram(mergeAiPlans(training.data, nutrition.data), body.startDate);
       const { data: id, error: importError } = await db.rpc("import_program", {
         p_customer: customerId,
         p_payload: payload as unknown as Json,
