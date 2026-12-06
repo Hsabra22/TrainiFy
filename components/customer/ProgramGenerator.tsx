@@ -16,6 +16,7 @@ import { useGetMyFitnessProfile } from "@/hooks/queries/customer/useGetCustomers
 import { useGetActiveProgram } from "@/hooks/queries/program/useGetPrograms";
 import { useGetMyCoach } from "@/hooks/queries/trainer/useGetTrainers";
 import { useGenerateAiProgram } from "@/hooks/mutations/program/useGenerateAiProgram";
+import { useAiCooldown } from "@/hooks/queries/ai/useGetAiCooldown";
 import { EXPERIENCE_LEVELS, GOALS } from "@/lib/constants";
 import { getErrorMessage } from "@/lib/errors";
 import { todayKey } from "@/lib/format";
@@ -52,6 +53,7 @@ export function ProgramGenerator() {
   const { data: active } = useGetActiveProgram();
   const { data: coach } = useGetMyCoach();
   const generate = useGenerateAiProgram();
+  const cooldown = useAiCooldown("generate_program");
   const [startDate, setStartDate] = useState(() => (params.get("welcome") ? todayKey() : nextMondayKey()));
   const [notes, setNotes] = useState("");
 
@@ -127,9 +129,12 @@ export function ProgramGenerator() {
             </FormField>
           </div>
           {generate.error && <Notice tone="destructive">{getErrorMessage(generate.error)}</Notice>}
-          <Button size="lg" className="w-full" onClick={onGenerate} disabled={!startDate}>
+          <Button size="lg" className="w-full" onClick={onGenerate} disabled={!startDate || !cooldown.ready}>
             <Sparkles /> Generate my program
           </Button>
+          <p className="text-muted-foreground text-center text-xs">
+            {cooldown.label ?? "You can generate one AI program per hour."}
+          </p>
         </div>
       )}
 

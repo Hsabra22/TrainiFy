@@ -14,6 +14,7 @@ import { useRenewProgram } from "@/hooks/mutations/program/useRenewProgram";
 import { useUpdateProgramDetails } from "@/hooks/mutations/program/useUpdateProgramDetails";
 import { useCreateProgram } from "@/hooks/mutations/program/useCreateProgram";
 import { useGenerateAiProgram } from "@/hooks/mutations/program/useGenerateAiProgram";
+import { useAiCooldown } from "@/hooks/queries/ai/useGetAiCooldown";
 import { addDays, parseDate, toDateKey, todayKey } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -161,6 +162,7 @@ export function CreateProgramDialog({
   const [open, setOpen] = useState(false);
   const create = useCreateProgram();
   const generate = useGenerateAiProgram();
+  const cooldown = useAiCooldown("generate_program");
   const form = useForm<CreateProgramInput, unknown, z.output<typeof createProgramSchema>>({
     resolver: zodResolver(createProgramSchema),
     defaultValues: { title: `${customerName.split(" ")[0]}'s monthly program`, summary: "", start_date: nextMondayKey(), weeks: 4 },
@@ -206,12 +208,13 @@ export function CreateProgramDialog({
               type="button"
               variant="soft"
               loading={generate.isPending}
-              disabled={busy}
+              disabled={busy || !cooldown.ready}
+              title={cooldown.label ?? "One AI draft per hour"}
               onClick={form.handleSubmit((values) =>
                 generate.mutate({ startDate: values.start_date, customerId }, { onSuccess: (result) => go(result.programId) }),
               )}
             >
-              {generate.isPending ? "AI is drafting…" : "Draft 4 weeks with AI"}
+              {generate.isPending ? "AI is drafting…" : cooldown.ready ? "Draft 4 weeks with AI" : `AI again in ${cooldown.minutes} min`}
             </Button>
             <Button type="submit" loading={create.isPending} disabled={busy}>
               Create empty draft

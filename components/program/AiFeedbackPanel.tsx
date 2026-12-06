@@ -7,6 +7,7 @@ import { AiDisclaimer } from "@/components/shared/AiDisclaimer";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/States";
 import { useGetAiFeedback } from "@/hooks/queries/ai/useGetAiFeedback";
 import { useAnalyzeProgram } from "@/hooks/mutations/ai/useAnalyzeProgram";
+import { useAiCooldown } from "@/hooks/queries/ai/useGetAiCooldown";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AiFeedback } from "@/types/ai.types";
@@ -104,6 +105,7 @@ function FeedbackReport({ feedback }: { feedback: AiFeedback }) {
 export function AiFeedbackPanel({ programId, audience }: { programId: string; audience: "customer" | "trainer" }) {
   const feedback = useGetAiFeedback(programId);
   const analyze = useAnalyzeProgram();
+  const cooldown = useAiCooldown("analyze_program");
 
   return (
     <div className="space-y-4">
@@ -113,12 +115,15 @@ export function AiFeedbackPanel({ programId, audience }: { programId: string; au
             <Sparkles className="text-primary size-4" /> AI program review
           </p>
           <p className="text-muted-foreground text-sm">
-            Checks balance, recovery, nutrition consistency and progress. Suggestions are never applied automatically.
+            Checks balance, recovery, nutrition consistency and progress. Suggestions are never applied automatically. Limited to one analysis per hour.
           </p>
         </div>
-        <Button onClick={() => analyze.mutate({ programId, audience })} loading={analyze.isPending}>
-          {!analyze.isPending && <Sparkles />} {analyze.isPending ? "Analysing…" : "Analyse with AI"}
-        </Button>
+        <div className="flex flex-col items-start gap-1 sm:items-end">
+          <Button onClick={() => analyze.mutate({ programId, audience })} loading={analyze.isPending} disabled={!cooldown.ready}>
+            {!analyze.isPending && <Sparkles />} {analyze.isPending ? "Analysing…" : "Analyse with AI"}
+          </Button>
+          {cooldown.label && <p className="text-muted-foreground text-xs">{cooldown.label}</p>}
+        </div>
       </div>
       {feedback.isLoading ? (
         <LoadingState />

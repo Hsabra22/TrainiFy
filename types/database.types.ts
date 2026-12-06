@@ -125,6 +125,7 @@ export type Database = {
           created_at: string
           id: number
           kind: string
+          refunded_at: string | null
           user_id: string
         }
         ComputedFields: never
@@ -132,12 +133,14 @@ export type Database = {
           created_at?: string
           id?: never
           kind: string
+          refunded_at?: string | null
           user_id: string
         }
         Update: {
           created_at?: string
           id?: never
           kind?: string
+          refunded_at?: string | null
           user_id?: string
         }
         Relationships: [
@@ -1457,10 +1460,13 @@ export type Database = {
         Args: { p_note?: string; p_order: string }
         Returns: undefined
       }
+      ai_quota_status: { Args: { p_kind: string }; Returns: string | null }
       consume_ai_quota: {
         Args: { p_kind: string; p_limit: number; p_window_minutes: number }
         Returns: boolean
       }
+      refund_ai_quota: { Args: { p_usage: number }; Returns: undefined }
+      take_ai_quota: { Args: { p_kind: string }; Returns: Json }
       copy_program_week: {
         Args: { p_from_week: number; p_program: string; p_to_week: number }
         Returns: undefined

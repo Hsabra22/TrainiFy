@@ -2,78 +2,97 @@ import "server-only";
 import Groq from "groq-sdk";
 import type { ZodType } from "zod";
 import { ApiError } from "@/lib/errors";
+import { toStrictJsonSchema } from "./json-schema";
 
-const PRIMARY_MODEL = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
-const FALLBACK_MODEL = "llama-3.1-8b-instant";
-const MAX_ATTEMPTS = 3;
+/**
+ * Groq free-tier models. Each one has its own rate limits (about 1,000
+ * requests/day and 8,000 tokens/min each on the free plan), so when one is
+ * rate-limited or fails we move on to the next instead of failing the request.
+ *
+ *  - quality: short outputs (analysis) — the large model gives better reasoning.
+ *  - long:    long structured outputs (4-week programs) — gpt-oss-20b reliably
+ *             finishes the full document inside the token budget; 120b tends to
+ *             spend the budget thinking and truncate.
+ */
+export const MODEL_CHAINS = {
+  quality: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+  long: ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
+} as const;
+type ModelChain = keyof typeof MODEL_CHAINS;
+
+/** Extra tries with validation feedback when the JSON is valid but breaks our Zod rules. */
+const MAX_REPAIRS = 2;
 
 let client: Groq | null = null;
 function getClient(): Groq {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) throw new ApiError("AI is not configured on this server (missing GROQ_API_KEY).", 503);
-  client ??= new Groq({ apiKey, timeout: 90_000, maxRetries: 1 });
+  client ??= new Groq({ apiKey, timeout: 90_000, maxRetries: 0 });
   return client;
 }
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
-function extractJson(text: string): unknown {
-  const trimmed = text.trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    const start = trimmed.indexOf("{");
-    const end = trimmed.lastIndexOf("}");
-    if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1));
-    throw new Error("Response was not JSON");
-  }
-}
-
 /**
- * Asks the model for JSON, validates it with a Zod schema and retries with the
- * validation errors when the output is malformed. Never returns unvalidated data.
+ * Asks the model for JSON constrained to the schema (Groq strict structured
+ * outputs), validates it again with Zod and retries with the validation errors
+ * when needed. Never returns unvalidated data.
  */
 export async function generateStructured<T>(options: {
   system: string;
   user: string;
   schema: ZodType<T>;
+  /** Short name for the schema sent to the provider. */
+  name?: string;
+  chain?: ModelChain;
   temperature?: number;
   maxTokens?: number;
 }): Promise<{ data: T; model: string }> {
   const groq = getClient();
-  const messages: ChatMessage[] = [
+  const models = MODEL_CHAINS[options.chain ?? "quality"];
+  const jsonSchema = toStrictJsonSchema(options.schema);
+  const base: ChatMessage[] = [
     { role: "system", content: options.system },
     { role: "user", content: options.user },
   ];
-  let model = PRIMARY_MODEL;
+  let messages = [...base];
+  let modelIndex = 0;
+  let repairs = 0;
+  let rateLimited = 0;
   let lastProblem = "unknown error";
 
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+  while (modelIndex < models.length) {
+    const model = models[modelIndex];
     let content: string;
     try {
       const completion = await groq.chat.completions.create({
         model,
         messages,
         temperature: options.temperature ?? 0.4,
-        max_tokens: options.maxTokens ?? 8000,
-        response_format: { type: "json_object" },
+        max_tokens: options.maxTokens ?? 4000,
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: options.name ?? "result", schema: jsonSchema, strict: true },
+        },
+        // reasoning models: keep thinking short (saves tokens) and out of the content
+        reasoning_effort: model.startsWith("qwen/") ? "none" : "low",
+        reasoning_format: "hidden",
       });
       content = completion.choices[0]?.message?.content ?? "";
     } catch (error) {
       const status = (error as { status?: number }).status;
       if (status === 401 || status === 403) throw new ApiError("The AI provider rejected the API key.", 503);
-      if (status === 429) throw new ApiError("The AI service is busy. Please try again in a minute.", 429);
-      // model not found / decommissioned / too large: fall back once to the smaller model
-      if (model !== FALLBACK_MODEL && (status === 400 || status === 404 || status === 413)) {
-        model = FALLBACK_MODEL;
-        continue;
-      }
-      lastProblem = (error as Error).message;
+      // rate limit, truncated/invalid generation, missing model or outage: next model
+      if (status === 429) rateLimited++;
+      lastProblem = `${model}: ${(error as Error).message.slice(0, 300)}`;
+      modelIndex++;
+      repairs = 0;
+      messages = [...base];
       continue;
     }
 
     try {
-      const parsed = options.schema.safeParse(extractJson(content));
+      const parsed = options.schema.safeParse(JSON.parse(content));
       if (parsed.success) return { data: parsed.data, model };
       lastProblem = parsed.error.issues
         .slice(0, 6)
@@ -83,13 +102,23 @@ export async function generateStructured<T>(options: {
       lastProblem = (error as Error).message;
     }
 
+    if (repairs >= MAX_REPAIRS) {
+      modelIndex++;
+      repairs = 0;
+      messages = [...base];
+      continue;
+    }
+    repairs++;
     messages.push({ role: "assistant", content: content.slice(0, 12000) });
     messages.push({
       role: "user",
-      content: `Your previous JSON was invalid: ${lastProblem}. Return the complete corrected JSON object only, following the exact structure.`,
+      content: `Your previous JSON broke these rules: ${lastProblem}. Return the complete corrected JSON object.`,
     });
   }
 
   console.error("[ai] structured generation failed:", lastProblem);
+  if (rateLimited === models.length) {
+    throw new ApiError("The AI service is busy right now. Please try again in a few minutes.", 429);
+  }
   throw new ApiError("The AI could not produce a valid result. Please try again.", 502);
 }

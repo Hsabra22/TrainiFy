@@ -38,5 +38,6 @@ export const queryKeys = {
     contacts: (userId: string) => ["messages", "contacts", userId] as const,
   },
   aiFeedback: (programId: string) => ["ai-feedback", programId] as const,
+  aiCooldown: (kind: string) => ["ai-cooldown", kind] as const,
   adminStats: ["admin-stats"] as const,
 };

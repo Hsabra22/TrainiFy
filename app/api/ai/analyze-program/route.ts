@@ -3,6 +3,7 @@ import { ApiError } from "@/lib/errors";
 import { assertSameOrigin, handleRouteError, ok, parseBody } from "@/lib/http/api-response";
 import { requireApiUser } from "@/lib/auth/session";
 import { generateStructured } from "@/lib/ai/groq";
+import { withAiQuota } from "@/lib/ai/quota";
 import { buildFeedbackPrompt } from "@/lib/ai/prompts";
 import { computeAdherence, summarizeForAi } from "@/lib/program/stats";
 import { getProgramTree } from "@/services/program/program.service";
@@ -30,14 +31,8 @@ export async function POST(req: NextRequest) {
     });
     if (tree.status === "draft" && user.role === "customer") throw new ApiError("Program not found.", 404);
 
-    const { data: allowed, error: quotaError } = await db.rpc("consume_ai_quota", {
-      p_kind: "analyze_program",
-      p_limit: 10,
-      p_window_minutes: 24 * 60,
-    });
-    if (quotaError) throw new ApiError(quotaError.message, 400);
-    if (!allowed) throw new ApiError("You've reached today's limit of 10 AI analyses. Please try again tomorrow.", 429);
-
+    // 1 analysis per user per hour (enforced in Postgres); refunded if the AI or save fails.
+    const feedback = await withAiQuota(db, "analyze_program", async () => {
     const [logs, checkIns, profile] = await Promise.all([
       listCompletions(tree.id, db),
       listCheckIns(tree.customer_id, db).catch(() => []),
@@ -83,11 +78,13 @@ export async function POST(req: NextRequest) {
       system: prompt.system,
       user: prompt.user,
       schema: aiFeedbackContentSchema,
+      name: "program_review",
+      chain: "quality",
       temperature: 0.3,
       maxTokens: 2500,
     });
 
-    const { data: feedback, error } = await db
+    const { data: saved, error } = await db
       .from("ai_feedback")
       .insert({
         program_id: tree.id,
@@ -100,6 +97,8 @@ export async function POST(req: NextRequest) {
       .select("*")
       .single();
     if (error) throw new ApiError(error.message, 400);
+    return saved;
+    });
     return ok({ feedback });
   } catch (error) {
     return handleRouteError(error);

@@ -8,5 +8,6 @@ export function useGenerateAiProgram() {
   return useAppMutation({
     mutationFn: (input: { startDate: string; notes?: string; customerId?: string }) => generateAiProgram(input),
     invalidate: [queryKeys.programs.all],
+    settledInvalidate: [queryKeys.aiCooldown("generate_program")],
   });
 }

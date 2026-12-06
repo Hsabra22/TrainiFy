@@ -8,6 +8,8 @@ interface AppMutationOptions<TVars, TResult> {
   mutationFn: (variables: TVars) => Promise<TResult>;
   /** Query keys (prefixes) to refetch after success. */
   invalidate?: QueryKey[] | ((variables: TVars, result: TResult) => QueryKey[]);
+  /** Query keys refetched after success OR failure (e.g. quotas). */
+  settledInvalidate?: QueryKey[];
   /** Toast shown on success; return null to stay silent. */
   success?: string | ((result: TResult, variables: TVars) => string | null);
   /** Prefix for the error toast. Set to false to handle errors yourself. */
@@ -30,5 +32,6 @@ export function useAppMutation<TVars = void, TResult = void>(options: AppMutatio
     onError: (error) => {
       if (options.errorToast !== false) toast.error(getErrorMessage(error));
     },
+    onSettled: () => Promise.all((options.settledInvalidate ?? []).map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
 }

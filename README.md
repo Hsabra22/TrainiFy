@@ -53,6 +53,7 @@ supabase/migrations  version-controlled SQL
 - Sign-in exchanges a Supabase access token for httpOnly `auth_token` (20 min) and `refresh_token` (30 days) cookies signed with `JWT_KEY`/`JWT_REFRESH_KEY`; `proxy.ts` gates routes by role and silently refreshes.
 - API routes re-verify the cookie and the Supabase bearer token, check `is_active`, token version and role server-side. Client-supplied IDs/roles are never trusted.
 - Cash orders follow `pending_payment → submitted → paid / rejected → refunded`; customers cannot mark their own payment as paid.
+- AI runs on Groq's free tier (`openai/gpt-oss-120b` / `openai/gpt-oss-20b` / `qwen/qwen3.8-27b`, falling back on rate limits) with strict JSON-schema outputs. Each user can generate one program and run one analysis per hour (enforced in Postgres by `take_ai_quota`; failed calls are refunded).
 - AI output is validated with zod. Health flags route a program to human review; AI feedback is stored separately and never overwrites a program.
 - Financial records and program history are never hard-deleted; destructive admin actions require confirmation and a reason.
 - Security headers (CSP, HSTS, X-Frame-Options, etc.) are set in `next.config.ts`.

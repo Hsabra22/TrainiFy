@@ -19,3 +19,12 @@ export async function analyzeProgram(programId: string, audience: "customer" | "
   });
   return feedback;
 }
+
+export type AiKind = "generate_program" | "analyze_program";
+
+/** When the signed-in user may next use this AI action (ISO string), or null if available now. Enforced server-side. */
+export async function getAiCooldown(kind: AiKind, db: Db = supabase): Promise<string | null> {
+  const { data, error } = await db.rpc("ai_quota_status", { p_kind: kind });
+  if (error) throw error;
+  return data ?? null;
+}
