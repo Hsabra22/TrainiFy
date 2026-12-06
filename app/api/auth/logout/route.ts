@@ -1,9 +1,15 @@
-import {  NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import type { NextRequest } from "next/server";
+import { assertSameOrigin, handleRouteError, ok } from "@/lib/http/api-response";
+import { clearSessionCookies } from "@/lib/auth/cookies";
 
-export async function POST() {
- const cookie=cookies();
- (await cookie).delete("auth_token");
- (await cookie).delete("refresh_token");
- return NextResponse.json({message:"Logout Successfully",success:true})
+/** Clears the app session cookies. The Supabase session is signed out in the browser. */
+export async function POST(req: NextRequest) {
+  try {
+    assertSameOrigin(req);
+    const res = ok({ success: true });
+    clearSessionCookies(res);
+    return res;
+  } catch (error) {
+    return handleRouteError(error);
+  }
 }

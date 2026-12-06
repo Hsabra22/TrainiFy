@@ -1,0 +1,42 @@
+/** Central query-key registry so mutations can invalidate precisely. */
+export const queryKeys = {
+  me: ["me"] as const,
+  profile: (userId: string) => ["profile", userId] as const,
+  fitness: (userId: string) => ["fitness", userId] as const,
+  customers: ["customers"] as const,
+  customer: (customerId: string) => ["customers", customerId] as const,
+  trainers: {
+    all: ["trainers"] as const,
+    approved: ["trainers", "approved"] as const,
+    admin: ["trainers", "admin"] as const,
+    one: (trainerId: string) => ["trainers", "one", trainerId] as const,
+    mine: (userId: string) => ["trainers", "mine", userId] as const,
+  },
+  clients: (trainerId: string) => ["clients", trainerId] as const,
+  coach: (customerId: string) => ["coach", customerId] as const,
+  specialties: ["specialties"] as const,
+  packages: (includeInactive: boolean) => ["packages", includeInactive] as const,
+  orders: {
+    all: ["orders"] as const,
+    list: (filters: object) => ["orders", "list", filters] as const,
+    one: (orderId: string) => ["orders", "one", orderId] as const,
+  },
+  programs: {
+    all: ["programs"] as const,
+    active: (customerId: string) => ["programs", "active", customerId] as const,
+    list: (filters: object) => ["programs", "list", filters] as const,
+    tree: (programId: string) => ["programs", "tree", programId] as const,
+    day: (dayId: string) => ["programs", "day", dayId] as const,
+  },
+  completions: (programId: string) => ["completions", programId] as const,
+  checkIns: (customerId: string) => ["check-ins", customerId] as const,
+  messages: {
+    all: ["messages"] as const,
+    conversations: (userId: string) => ["messages", "conversations", userId] as const,
+    thread: (userId: string, partnerId: string) => ["messages", "thread", userId, partnerId] as const,
+    unread: (userId: string) => ["messages", "unread", userId] as const,
+    contacts: (userId: string) => ["messages", "contacts", userId] as const,
+  },
+  aiFeedback: (programId: string) => ["ai-feedback", programId] as const,
+  adminStats: ["admin-stats"] as const,
+};
