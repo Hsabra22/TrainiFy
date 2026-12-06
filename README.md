@@ -1,36 +1,67 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TrainiFy
 
-## Getting Started
+Monthly AI + human fitness coaching. Customers build a private fitness profile, get an AI-generated 4-week program (or order one from a real trainer), follow it on a monthly calendar, log completions and check-ins, and renew each month while history is kept.
 
-First, run the development server:
+## Stack
+
+Next.js 16 (App Router, `proxy.ts`), React 19 + React Compiler, Tailwind CSS v4, shadcn/Radix UI, TanStack Query v5, Zustand (UI state only), React Hook Form + zod, Supabase (Postgres, Auth, Storage, RLS), Groq (server-side AI), recharts.
+
+## Getting started
 
 ```bash
+cp .env.example .env.local   # fill in values
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Environment variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+See [.env.example](.env.example). Only `NEXT_PUBLIC_*` values reach the browser. `GROQ_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_KEY` and `JWT_REFRESH_KEY` are server-only.
 
-## Learn More
+### Database
 
-To learn more about Next.js, take a look at the following resources:
+SQL migrations live in [supabase/migrations](supabase/migrations) and are applied in filename order (`supabase db push` or via the Supabase dashboard). Every table has Row Level Security; all writes that need cross-table rules go through `SECURITY DEFINER` RPCs that check `auth.uid()` and the caller's role.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Roles
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Role | Area | Can |
+|---|---|---|
+| Customer | `/dashboard`, `/program`, `/orders`, `/progress`, `/messages`, `/settings` | Onboard, generate an AI program, order a trainer, log completions & check-ins, renew monthly |
+| Trainer | `/trainer/*` | Accept orders, verify cash payments, build/copy/publish programs, review AI drafts, give feedback |
+| Admin | `/admin/*` | Stats, customers, create/approve trainers, catalog, orders & payments, refunds, all programs |
 
-## Deploy on Vercel
+## Project layout
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```
+app/                 routes only: (public), (auth), (protected)/(customer|trainer|admin), api/
+components/ui        primitives (shadcn)
+components/shared    cross-feature building blocks (PageHeader, StatusBadge, ConfirmDialog, Charts…)
+components/shell     AppShell, nav, public header/footer
+components/<feature> auth, customer, trainer, admin, program, orders, progress, messages, settings
+services/<entity>    data access (Supabase / API), each accepts an optional db client
+hooks/queries        TanStack queryOptions + useGet* hooks
+hooks/mutations      useX mutation hooks (toast + invalidation)
+lib/                 supabase clients, auth (JWT/cookies/session), ai (Groq, prompts, expansion), program utils
+stores/              Zustand UI store
+supabase/migrations  version-controlled SQL
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Security model
+
+- Sign-in exchanges a Supabase access token for httpOnly `auth_token` (20 min) and `refresh_token` (30 days) cookies signed with `JWT_KEY`/`JWT_REFRESH_KEY`; `proxy.ts` gates routes by role and silently refreshes.
+- API routes re-verify the cookie and the Supabase bearer token, check `is_active`, token version and role server-side. Client-supplied IDs/roles are never trusted.
+- Cash orders follow `pending_payment → submitted → paid / rejected → refunded`; customers cannot mark their own payment as paid.
+- AI output is validated with zod. Health flags route a program to human review; AI feedback is stored separately and never overwrites a program.
+- Financial records and program history are never hard-deleted; destructive admin actions require confirmation and a reason.
+- Security headers (CSP, HSTS, X-Frame-Options, etc.) are set in `next.config.ts`.
+
+## Scripts
+
+```bash
+npm run dev       # dev server
+npm run build     # production build
+npx tsc --noEmit  # typecheck
+npx eslint .      # lint
+```

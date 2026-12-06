@@ -17,7 +17,7 @@ import {
  */
 
 const AUTH_PAGES = ["/login", "/register", "/verify-email", "/forgot-password"];
-const CUSTOMER_PREFIXES = ["/dashboard", "/onboarding", "/program", "/orders", "/progress", "/messages", "/settings"];
+const CUSTOMER_PREFIXES = ["/dashboard", "/onboarding", "/program", "/coaches", "/orders", "/progress", "/messages", "/settings"];
 
 function matches(path: string, prefix: string) {
   return path === prefix || path.startsWith(`${prefix}/`);

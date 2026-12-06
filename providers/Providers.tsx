@@ -27,7 +27,7 @@ function AuthWatcher() {
       if (event === "SIGNED_OUT") {
         // Another tab signed out (or the refresh token was revoked): clear the app cookies too.
         void fetch("/api/auth/logout", { method: "POST", credentials: "include" }).finally(() => {
-          const protectedArea = /^\/(dashboard|onboarding|program|orders|progress|messages|settings|trainer|admin)(\/|$)/;
+          const protectedArea = /^\/(dashboard|onboarding|program|coaches|orders|progress|messages|settings|trainer|admin)(\/|$)/;
           if (protectedArea.test(window.location.pathname)) leave();
           else queryClient.setQueryData(["me"], null);
         });

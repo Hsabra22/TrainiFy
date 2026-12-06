@@ -1,11 +1,8 @@
-import { Navigation } from "@/components/NavigationUser";
-import Register from "@/components/Register";
+import type { Metadata } from "next";
+import { RegisterForm } from "@/components/auth/RegisterForm";
 
-export default function RegisterPage(){
-    return(
-        <>
-    <Navigation/>
-    <Register/>
-    </>
-    )
+export const metadata: Metadata = { title: "Create account" };
+
+export default function RegisterPage() {
+  return <RegisterForm />;
 }
