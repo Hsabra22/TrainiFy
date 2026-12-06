@@ -31,7 +31,7 @@ export function PageHeader({
         )}
         {eyebrow && <div className="text-primary text-xs font-semibold tracking-wider uppercase">{eyebrow}</div>}
         <h1 className="text-2xl font-bold sm:text-[1.75rem]">{title}</h1>
-        {description && <p className="text-muted-foreground max-w-2xl text-sm sm:text-base">{description}</p>}
+        {description && <div className="text-muted-foreground max-w-2xl text-sm sm:text-base">{description}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -43,7 +43,7 @@ export function SectionTitle({ title, description, actions }: { title: ReactNode
     <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
       <div>
         <h2 className="text-lg font-semibold">{title}</h2>
-        {description && <p className="text-muted-foreground text-sm">{description}</p>}
+        {description && <div className="text-muted-foreground text-sm">{description}</div>}
       </div>
       {actions}
     </div>

@@ -8,12 +8,19 @@ export interface CalendarCell {
   day: ProgramDay | null;
 }
 
-/** Monday-first 6x7 grid for the month that contains `anchor`. */
-export function buildMonthGrid(anchor: Date, days: ProgramDay[]): CalendarCell[] {
+/** Weekday (0 = Sunday … 6 = Saturday) the program's weeks start on, so calendar rows line up with program weeks. */
+export function programWeekStart(program: { start_date: string }): number {
+  return parseDate(program.start_date).getDay();
+}
+
+/** Days to step back from `date` to reach the start of its week. */
+const offsetInWeek = (date: Date, weekStart: number) => (date.getDay() - weekStart + 7) % 7;
+
+/** 6x7 grid for the month that contains `anchor`; weeks start on `weekStart` (default Monday). */
+export function buildMonthGrid(anchor: Date, days: ProgramDay[], weekStart = 1): CalendarCell[] {
   const byDate = indexDays(days);
   const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-  const offset = (first.getDay() + 6) % 7;
-  const start = addDays(first, -offset);
+  const start = addDays(first, -offsetInWeek(first, weekStart));
   return Array.from({ length: 42 }, (_, index) => {
     const date = addDays(start, index);
     const key = toDateKey(date);
@@ -21,10 +28,10 @@ export function buildMonthGrid(anchor: Date, days: ProgramDay[]): CalendarCell[]
   });
 }
 
-/** The Monday-first week that contains `anchor`. */
-export function buildWeek(anchor: Date, days: ProgramDay[]): CalendarCell[] {
+/** The week that contains `anchor`, starting on `weekStart` (default Monday). */
+export function buildWeek(anchor: Date, days: ProgramDay[], weekStart = 1): CalendarCell[] {
   const byDate = indexDays(days);
-  const start = addDays(anchor, -((anchor.getDay() + 6) % 7));
+  const start = addDays(anchor, -offsetInWeek(anchor, weekStart));
   return Array.from({ length: 7 }, (_, index) => {
     const date = addDays(start, index);
     const key = toDateKey(date);
