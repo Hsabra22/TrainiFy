@@ -27,6 +27,7 @@ export const queryKeys = {
     list: (filters: object) => ["programs", "list", filters] as const,
     tree: (programId: string) => ["programs", "tree", programId] as const,
     day: (dayId: string) => ["programs", "day", dayId] as const,
+    nextStart: (customerId: string) => ["programs", "next-start", customerId] as const,
   },
   completions: (programId: string) => ["completions", programId] as const,
   checkIns: (customerId: string) => ["check-ins", customerId] as const,

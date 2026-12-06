@@ -1467,6 +1467,8 @@ export type Database = {
       }
       refund_ai_quota: { Args: { p_usage: number }; Returns: undefined }
       take_ai_quota: { Args: { p_kind: string }; Returns: Json }
+      next_program_start: { Args: { p_customer: string; p_from?: string }; Returns: string }
+      program_conflict: { Args: { p_customer: string; p_start: string; p_weeks?: number }; Returns: Json }
       copy_program_week: {
         Args: { p_from_week: number; p_program: string; p_to_week: number }
         Returns: undefined

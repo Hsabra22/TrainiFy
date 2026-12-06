@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import type { ProgramFilters } from "@/services/program/program.service";
+import { getNextProgramStart, type ProgramFilters } from "@/services/program/program.service";
+import { queryKeys } from "../keys";
 import { useUser } from "../auth/useUser";
 import { activeProgramQuery, programDayQuery, programsQuery, programTreeQuery } from "./program.query";
 
@@ -21,4 +22,13 @@ export function useGetProgram(programId: string) {
 
 export function useGetProgramDay(dayId: string) {
   return useQuery(programDayQuery(dayId));
+}
+
+/** First date a new program for this customer can start without overlapping a live one. */
+export function useGetNextProgramStart(customerId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.programs.nextStart(customerId ?? ""),
+    queryFn: () => getNextProgramStart(customerId!),
+    enabled: Boolean(customerId),
+  });
 }

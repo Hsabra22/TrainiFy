@@ -13,13 +13,16 @@ import { FormField } from "@/components/shared/FormField";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { nextMondayKey } from "@/components/program/ProgramDialogs";
 import { useGetMyFitnessProfile } from "@/hooks/queries/customer/useGetCustomers";
-import { useGetActiveProgram } from "@/hooks/queries/program/useGetPrograms";
+import { useQuery } from "@tanstack/react-query";
+import { useGetActiveProgram, useGetNextProgramStart } from "@/hooks/queries/program/useGetPrograms";
+import { useUser } from "@/hooks/queries/auth/useUser";
+import { getProgramConflict } from "@/services/program/program.service";
 import { useGetMyCoach } from "@/hooks/queries/trainer/useGetTrainers";
 import { useGenerateAiProgram } from "@/hooks/mutations/program/useGenerateAiProgram";
 import { useAiCooldown } from "@/hooks/queries/ai/useGetAiCooldown";
 import { EXPERIENCE_LEVELS, GOALS } from "@/lib/constants";
 import { getErrorMessage } from "@/lib/errors";
-import { todayKey } from "@/lib/format";
+import { formatDate, todayKey } from "@/lib/format";
 
 const PROGRESS_STEPS = ["Reading your profile", "Planning your training week", "Balancing meals & macros", "Building 4 progressive weeks", "Running safety checks"];
 
@@ -54,7 +57,17 @@ export function ProgramGenerator() {
   const { data: coach } = useGetMyCoach();
   const generate = useGenerateAiProgram();
   const cooldown = useAiCooldown("generate_program");
-  const [startDate, setStartDate] = useState(() => (params.get("welcome") ? todayKey() : nextMondayKey()));
+  const { data: me } = useUser();
+  const nextStart = useGetNextProgramStart(me?.id);
+  // Default: today on first onboarding, otherwise next Monday — but never inside an existing program.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const preferred = params.get("welcome") ? todayKey() : nextMondayKey();
+  const startDate = chosen ?? (nextStart.data && nextStart.data > preferred ? nextStart.data : preferred);
+  const conflict = useQuery({
+    queryKey: ["programs", "conflict", me?.id, startDate],
+    queryFn: () => getProgramConflict(me!.id, startDate),
+    enabled: Boolean(me?.id && startDate),
+  });
   const [notes, setNotes] = useState("");
 
   const onGenerate = () =>
@@ -89,9 +102,9 @@ export function ProgramGenerator() {
           Generate your first AI program now, or choose a real trainer to build one for you.
         </Notice>
       )}
-      {active && (
-        <Notice tone="warning" title="You already have an active program">
-          Generating a new one replaces &ldquo;{active.title}&rdquo; as your active program. The old one stays in your history.
+      {active && !conflict.data && (
+        <Notice tone="info" title="One program per period">
+          &ldquo;{active.title}&rdquo; runs {formatDate(active.start_date)} – {formatDate(active.end_date)}. Your new program will follow it, so they never overlap.
         </Notice>
       )}
       {coach && (
@@ -122,14 +135,24 @@ export function ProgramGenerator() {
         <div className="surface space-y-5 p-6">
           <div className="grid gap-4 sm:grid-cols-[14rem_1fr]">
             <FormField id="start" label="Start date">
-              <Input id="start" type="date" min={todayKey()} value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              <Input id="start" type="date" min={todayKey()} value={startDate} onChange={(e) => setChosen(e.target.value)} />
             </FormField>
             <FormField id="notes" label="Anything else? (optional)" hint="e.g. 'I play football on Saturdays', 'no running — knee'.">
               <Textarea id="notes" rows={2} maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
             </FormField>
           </div>
+          {conflict.data && (
+            <Notice tone="destructive" title="These dates overlap an existing program">
+              <span className="flex flex-wrap items-center gap-2">
+                &ldquo;{conflict.data.title}&rdquo; ({conflict.data.status.replace("_", " ")}) already covers {formatDate(conflict.data.start_date)} – {formatDate(conflict.data.end_date)}.
+                <Button size="sm" variant="outline" onClick={() => setChosen(conflict.data!.next_free)}>
+                  Start {formatDate(conflict.data.next_free)} instead
+                </Button>
+              </span>
+            </Notice>
+          )}
           {generate.error && <Notice tone="destructive">{getErrorMessage(generate.error)}</Notice>}
-          <Button size="lg" className="w-full" onClick={onGenerate} disabled={!startDate || !cooldown.ready}>
+          <Button size="lg" className="w-full" onClick={onGenerate} disabled={!startDate || !cooldown.ready || Boolean(conflict.data) || conflict.isLoading}>
             <Sparkles /> Generate my program
           </Button>
           <p className="text-muted-foreground text-center text-xs">

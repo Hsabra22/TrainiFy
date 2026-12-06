@@ -44,8 +44,12 @@ export function CustomerDashboard() {
 
   if (!me || program.isLoading) return <PageSkeleton />;
 
-  const daysLeft = p ? Math.max(0, daysBetween(today, p.end_date) + 1) : 0;
-  const totalDays = p ? p.weeks_count * 7 : 0;
+  // The calendar days are the source of truth for where we are in the program.
+  const firstDate = p?.days[0]?.date ?? p?.start_date ?? today;
+  const lastDate = p?.days[p.days.length - 1]?.date ?? p?.end_date ?? today;
+  const totalDays = p ? p.days.length || p.weeks_count * 7 : 0;
+  const notStarted = Boolean(p) && today < firstDate;
+  const daysLeft = !p ? 0 : notStarted ? totalDays : Math.min(totalDays, Math.max(0, daysBetween(today, lastDate) + 1));
 
   return (
     <div className="space-y-6">
@@ -59,8 +63,8 @@ export function CustomerDashboard() {
             {p
               ? todayDay
                 ? `Week ${todayDay.week_number} of ${p.weeks_count} · ${todayDay.title || "Rest day"}`
-                : today < p.start_date
-                  ? `Your program starts ${formatDate(p.start_date)}`
+                : notStarted
+                  ? `“${p.title}” starts ${formatDate(firstDate, { weekday: "long", day: "numeric", month: "long" })}`
                   : "Your program has ended — time to renew."
               : "Let's get your first program set up."}
           </p>
@@ -102,7 +106,13 @@ export function CustomerDashboard() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard icon={Dumbbell} label="Workouts completed" value={adherence ? `${adherence.workoutRate}%` : "—"} hint={adherence ? `${adherence.completedWorkouts}/${adherence.plannedWorkouts} so far` : undefined} />
         <StatCard icon={Utensils} tone="info" label="Meals followed" value={adherence ? `${adherence.mealRate}%` : "—"} hint={adherence ? `${adherence.completedMeals}/${adherence.plannedMeals} so far` : undefined} />
-        <StatCard icon={CalendarDays} tone="success" label="Days remaining" value={p ? daysLeft : "—"} hint={p ? `of ${totalDays} in this program` : undefined} />
+        <StatCard
+          icon={CalendarDays}
+          tone="success"
+          label={notStarted ? "Starts in" : "Days remaining"}
+          value={!p ? "—" : notStarted ? `${daysBetween(today, firstDate)} day${daysBetween(today, firstDate) === 1 ? "" : "s"}` : daysLeft}
+          hint={p ? (notStarted ? `${totalDays}-day program` : `of ${totalDays} in this program`) : undefined}
+        />
         <StatCard icon={Flame} tone="warning" label="Today's target" value={todayDay?.target_calories ? `${todayDay.target_calories} kcal` : "—"} hint={todayDay ? `${dayTotals(todayDay).calories} kcal planned` : undefined} />
       </div>
 
@@ -113,7 +123,18 @@ export function CustomerDashboard() {
             {todayDay && <DayTypeBadge type={todayDay.day_type} />}
           </div>
           {!todayDay ? (
-            <p className="text-muted-foreground py-8 text-center text-sm">Nothing scheduled today.</p>
+            <div className="text-muted-foreground py-8 text-center text-sm">
+              {notStarted && p?.days[0] ? (
+                <>
+                  Your program starts {formatDate(firstDate, { weekday: "long", day: "numeric", month: "short" })}.{" "}
+                  <Link href={`/program/day/${p.days[0].id}`} className="text-primary font-semibold">
+                    Preview day 1
+                  </Link>
+                </>
+              ) : (
+                "Nothing scheduled today."
+              )}
+            </div>
           ) : (
             <div className="space-y-3">
               {todayDay.workouts.length === 0 && (

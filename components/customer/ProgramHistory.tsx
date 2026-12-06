@@ -52,7 +52,7 @@ export function ProgramHistory() {
                 <span className="bg-primary ring-background absolute top-6 -left-[1.95rem] size-3 rounded-full ring-4" />
                 {viewable ? (
                   <Link
-                    href={program.status === "published" ? "/program" : `/program/view/${program.id}`}
+                    href={`/program/view/${program.id}`}
                     className="surface hover:border-primary/40 block p-4 transition-colors"
                   >
                     {body}

@@ -45,6 +45,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // One live program per period: refuse before spending AI tokens or quota.
+    const { data: conflict, error: conflictError } = await db.rpc("program_conflict", {
+      p_customer: customerId,
+      p_start: body.startDate,
+      p_weeks: 4,
+    });
+    if (conflictError) throw new ApiError(conflictError.message, 400);
+    if (conflict) {
+      const c = conflict as { title: string; status: string; start_date: string; end_date: string; next_free: string };
+      const who = user.role === "customer" ? "You already have" : "This client already has";
+      throw new ApiError(
+        `${who} a program for these dates: "${c.title}" (${c.status.replace("_", " ")}, ${c.start_date} to ${c.end_date}). ` +
+          `Pick a start date from ${c.next_free}, or ask the trainer to edit the current program.`,
+        409,
+      );
+    }
+
     // 1 generation per user per hour (enforced in Postgres); refunded if the AI or save fails.
     const programId = await withAiQuota(db, "generate_program", async () => {
       // Two small requests in parallel on different models (each model has its own

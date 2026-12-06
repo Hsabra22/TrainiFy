@@ -57,15 +57,45 @@ export async function getProgramTree(programId: string, db: Db = supabase): Prom
 }
 
 /** The customer's live program (one published program per customer). */
+/**
+ * The customer’s live program: the published one running today, otherwise the
+ * next upcoming one (next month can be published before this month ends),
+ * otherwise the most recent published one.
+ */
 export async function getActiveProgram(customerId: string, db: Db = supabase): Promise<ProgramTree | null> {
-  const result = await db
-    .from("programs")
-    .select(TREE_SELECT)
-    .eq("customer_id", customerId)
-    .eq("status", "published")
-    .maybeSingle();
-  if (result.error) throw new Error(result.error.message);
-  return result.data ? normalizeTree(result.data as unknown as Record<string, unknown>) : null;
+  const published = unwrap(
+    await db.from("programs").select("id, start_date, end_date").eq("customer_id", customerId).eq("status", "published").order("start_date"),
+  );
+  if (!published.length) return null;
+  const today = new Date().toLocaleDateString("en-CA");
+  const pick =
+    published.find((p) => p.start_date <= today && p.end_date >= today) ??
+    published.find((p) => p.start_date > today) ??
+    published[published.length - 1];
+  return getProgramTree(pick.id, db);
+}
+
+export interface ProgramConflict {
+  id: string;
+  title: string;
+  status: string;
+  start_date: string;
+  end_date: string;
+  next_free: string;
+}
+
+/** The live program a new one (start, weeks) would overlap, or null. Enforced again in the database. */
+export async function getProgramConflict(customerId: string, startDate: string, weeks = 4, db: Db = supabase): Promise<ProgramConflict | null> {
+  const { data, error } = await db.rpc("program_conflict", { p_customer: customerId, p_start: startDate, p_weeks: weeks });
+  if (error) throw new Error(error.message);
+  return (data as unknown as ProgramConflict | null) ?? null;
+}
+
+/** First free start date (today or the day after the customer’s last live/upcoming program). */
+export async function getNextProgramStart(customerId: string, db: Db = supabase): Promise<string> {
+  const { data, error } = await db.rpc("next_program_start", { p_customer: customerId, p_from: new Date().toLocaleDateString("en-CA") });
+  if (error) throw new Error(error.message);
+  return data as string;
 }
 
 export interface ProgramFilters {

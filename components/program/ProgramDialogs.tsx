@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,8 @@ import { useUpdateProgramDetails } from "@/hooks/mutations/program/useUpdateProg
 import { useCreateProgram } from "@/hooks/mutations/program/useCreateProgram";
 import { useGenerateAiProgram } from "@/hooks/mutations/program/useGenerateAiProgram";
 import { useAiCooldown } from "@/hooks/queries/ai/useGetAiCooldown";
-import { addDays, parseDate, toDateKey, todayKey } from "@/lib/format";
+import { addDays, formatDate, parseDate, toDateKey, todayKey } from "@/lib/format";
+import { useGetNextProgramStart } from "@/hooks/queries/program/useGetPrograms";
 import { cn } from "@/lib/utils";
 import {
   createProgramSchema,
@@ -163,11 +164,13 @@ export function CreateProgramDialog({
   const create = useCreateProgram();
   const generate = useGenerateAiProgram();
   const cooldown = useAiCooldown("generate_program");
+  const nextStart = useGetNextProgramStart(open ? customerId : undefined);
   const form = useForm<CreateProgramInput, unknown, z.output<typeof createProgramSchema>>({
     resolver: zodResolver(createProgramSchema),
     defaultValues: { title: `${customerName.split(" ")[0]}'s monthly program`, summary: "", start_date: nextMondayKey(), weeks: 4 },
   });
   const { errors } = form.formState;
+  const chosenStart = useWatch({ control: form.control, name: "start_date" });
   const busy = create.isPending || generate.isPending;
 
   const go = (programId: string) => {
@@ -181,6 +184,16 @@ export function CreateProgramDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New program for {customerName}</DialogTitle>
+          {nextStart.data && nextStart.data > chosenStart && (
+            <button
+              type="button"
+              className="bg-warning-soft text-warning rounded-xl px-3 py-2 text-left text-xs font-medium"
+              onClick={() => form.setValue("start_date", nextStart.data!, { shouldValidate: true })}
+            >
+              {customerName.split(" ")[0]} already has a program until {formatDate(toDateKey(addDays(parseDate(nextStart.data), -1)))}. One program per period —
+              click to start this one on {formatDate(nextStart.data)}.
+            </button>
+          )}
           <DialogDescription>Start from an empty calendar or let AI draft it for you to review and edit.</DialogDescription>
         </DialogHeader>
         <form
