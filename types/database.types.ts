@@ -67,6 +67,9 @@ export type Database = {
       ai_feedback: {
         Row: {
           audience: string
+          coach_response: string | null
+          coach_reviewed_at: string | null
+          coach_reviewed_by: string | null
           content: NonNullable<Json>
           created_at: string
           customer_id: string
@@ -74,10 +77,16 @@ export type Database = {
           model: string
           program_id: string
           requested_by: string
+          share_note: string | null
+          shared_at: string | null
+          shared_with: string | null
         }
         ComputedFields: never
         Insert: {
           audience: string
+          coach_response?: string | null
+          coach_reviewed_at?: string | null
+          coach_reviewed_by?: string | null
           content: NonNullable<Json>
           created_at?: string
           customer_id: string
@@ -85,9 +94,15 @@ export type Database = {
           model: string
           program_id: string
           requested_by: string
+          share_note?: string | null
+          shared_at?: string | null
+          shared_with?: string | null
         }
         Update: {
           audience?: string
+          coach_response?: string | null
+          coach_reviewed_at?: string | null
+          coach_reviewed_by?: string | null
           content?: NonNullable<Json>
           created_at?: string
           customer_id?: string
@@ -95,6 +110,9 @@ export type Database = {
           model?: string
           program_id?: string
           requested_by?: string
+          share_note?: string | null
+          shared_at?: string | null
+          shared_with?: string | null
         }
         Relationships: [
           {
@@ -738,6 +756,7 @@ export type Database = {
       }
       messages: {
         Row: {
+          ai_feedback_id: string | null
           body: string
           created_at: string
           id: string
@@ -747,6 +766,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          ai_feedback_id?: string | null
           body: string
           created_at?: string
           id?: string
@@ -755,6 +775,7 @@ export type Database = {
           sender_id: string
         }
         Update: {
+          ai_feedback_id?: string | null
           body?: string
           created_at?: string
           id?: string
@@ -763,6 +784,13 @@ export type Database = {
           sender_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "messages_ai_feedback_id_fkey"
+            columns: ["ai_feedback_id"]
+            isOneToOne: false
+            referencedRelation: "ai_feedback"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "messages_recipient_id_fkey"
             columns: ["recipient_id"]
@@ -1466,6 +1494,14 @@ export type Database = {
         Returns: boolean
       }
       refund_ai_quota: { Args: { p_usage: number }; Returns: undefined }
+      review_ai_feedback: {
+        Args: { p_feedback: string; p_response?: string }
+        Returns: undefined
+      }
+      share_ai_feedback: {
+        Args: { p_feedback: string; p_note?: string }
+        Returns: string
+      }
       take_ai_quota: { Args: { p_kind: string }; Returns: Json }
       next_program_start: { Args: { p_customer: string; p_from?: string }; Returns: string }
       program_conflict: { Args: { p_customer: string; p_start: string; p_weeks?: number }; Returns: Json }

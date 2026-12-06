@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   Archive,
@@ -158,6 +159,8 @@ export function ProgramBuilder({ programId, basePath, clientBasePath }: { progra
   const setStatus = useSetProgramStatus();
   const [editing, setEditing] = useState<ProgramDay | null>(null);
   const [week, setWeek] = useState("1");
+  // links from Messages open the AI tab directly (?tab=ai)
+  const initialTab = useSearchParams().get("tab") === "ai" ? "ai" : "build";
 
   const adherence = useMemo(() => (program.data ? computeAdherence(program.data.days, logs) : null), [program.data, logs]);
 
@@ -274,7 +277,7 @@ export function ProgramBuilder({ programId, basePath, clientBasePath }: { progra
         )}
       </div>
 
-      <Tabs defaultValue="build">
+      <Tabs defaultValue={initialTab}>
         <TabsList>
           <TabsTrigger value="build">
             <Pencil /> {editable ? "Build" : "Weeks"}

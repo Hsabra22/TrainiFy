@@ -28,3 +28,15 @@ export async function getAiCooldown(kind: AiKind, db: Db = supabase): Promise<st
   if (error) throw error;
   return data ?? null;
 }
+
+/** Client sends one of their AI reviews to their current coach (also posts it in Messages). */
+export async function shareAiFeedback(feedbackId: string, note?: string, db: Db = supabase): Promise<void> {
+  const { error } = await db.rpc("share_ai_feedback", { p_feedback: feedbackId, p_note: note?.trim() || undefined });
+  if (error) throw new Error(error.message);
+}
+
+/** Coach marks a shared review as reviewed, with an optional reply (also posted in Messages). */
+export async function reviewAiFeedback(feedbackId: string, response?: string, db: Db = supabase): Promise<void> {
+  const { error } = await db.rpc("review_ai_feedback", { p_feedback: feedbackId, p_response: response?.trim() || undefined });
+  if (error) throw new Error(error.message);
+}

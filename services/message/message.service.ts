@@ -1,6 +1,6 @@
 import { supabase, type Db } from "@/lib/supabase/client";
 import { check, PROFILE_SUMMARY, unwrap } from "@/lib/supabase/helpers";
-import type { Conversation, Message } from "@/types/message.types";
+import type { Conversation, Message, ThreadMessage } from "@/types/message.types";
 import type { ProfileSummary } from "@/types/profile.types";
 
 /** Conversations of the signed-in user, newest first, with unread counts. */
@@ -33,15 +33,16 @@ export async function listConversations(userId: string, db: Db = supabase): Prom
     .sort((a, b) => b.lastMessage.created_at.localeCompare(a.lastMessage.created_at));
 }
 
-export async function listThread(userId: string, partnerId: string, db: Db = supabase): Promise<Message[]> {
-  return unwrap(
+export async function listThread(userId: string, partnerId: string, db: Db = supabase): Promise<ThreadMessage[]> {
+  const rows = unwrap(
     await db
       .from("messages")
-      .select("*")
+      .select("*, review:ai_feedback(id, program_id, score:content->score)")
       .or(`and(sender_id.eq.${userId},recipient_id.eq.${partnerId}),and(sender_id.eq.${partnerId},recipient_id.eq.${userId})`)
       .order("created_at", { ascending: true })
       .limit(500),
   );
+  return rows as unknown as ThreadMessage[];
 }
 
 export async function sendMessage(senderId: string, recipientId: string, body: string, db: Db = supabase): Promise<void> {

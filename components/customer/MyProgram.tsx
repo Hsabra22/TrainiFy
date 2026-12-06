@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { CalendarDays, History, Sparkles, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -19,8 +20,10 @@ import type { ProgramTree } from "@/types/program.types";
 
 function ProgramView({ program, customerId, live }: { program: ProgramTree; customerId: string; live: boolean }) {
   const { data: logs = [] } = useGetCompletions(program.id);
+  // links from Messages open the AI tab directly (?tab=ai)
+  const initialTab = useSearchParams().get("tab") === "ai" ? "ai" : "calendar";
   return (
-    <Tabs defaultValue="calendar">
+    <Tabs defaultValue={initialTab}>
       <TabsList>
         <TabsTrigger value="calendar">
           <CalendarDays /> Calendar

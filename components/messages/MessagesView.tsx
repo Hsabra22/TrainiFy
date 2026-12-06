@@ -2,7 +2,8 @@
 
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, MessageCircle, Send } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, MessageCircle, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -16,9 +17,16 @@ import { formatDateTime, formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ProfileSummary } from "@/types/profile.types";
 
+/** Where a shared AI review opens for the signed-in role. */
+function reviewHref(role: string, programId: string) {
+  if (role === "trainer") return `/trainer/programs/${programId}?tab=ai`;
+  if (role === "admin") return `/admin/programs/${programId}?tab=ai`;
+  return `/program/view/${programId}?tab=ai`;
+}
+
 const ROLE_NAMES: Record<string, string> = { customer: "Member", trainer: "Trainer", admin: "TrainiFy team" };
 
-function Thread({ partner, meId }: { partner: ProfileSummary; meId: string }) {
+function Thread({ partner, meId, meRole }: { partner: ProfileSummary; meId: string; meRole: string }) {
   const thread = useGetThread(partner.user_id);
   const send = useSendMessage();
   const markRead = useMarkConversationRead();
@@ -68,6 +76,40 @@ function Thread({ partner, meId }: { partner: ProfileSummary; meId: string }) {
                     mine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-muted rounded-bl-md",
                   )}
                 >
+                  {m.review && (
+                    <div
+                      className={cn(
+                        "-mx-1 mb-2 flex items-center gap-2 rounded-xl px-2.5 py-2",
+                        mine ? "bg-primary-foreground/12" : "bg-card ring-border ring-1",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "inline-flex size-8 shrink-0 items-center justify-center rounded-lg",
+                          mine ? "bg-primary-foreground/15" : "bg-primary/10 text-primary",
+                        )}
+                      >
+                        <Sparkles className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-semibold">AI program review</span>
+                        {m.review.score !== null && (
+                          <span className={cn("block text-[0.7rem]", mine ? "text-primary-foreground/75" : "text-muted-foreground")}>
+                            Score {m.review.score}/10
+                          </span>
+                        )}
+                      </span>
+                      <Link
+                        href={reviewHref(meRole, m.review.program_id)}
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[0.7rem] font-semibold transition",
+                          mine ? "bg-primary-foreground text-primary hover:opacity-90" : "bg-primary text-primary-foreground hover:opacity-90",
+                        )}
+                      >
+                        Open <ArrowRight className="size-3" />
+                      </Link>
+                    </div>
+                  )}
                   <p className="break-words whitespace-pre-line">{m.body}</p>
                   <p className={cn("mt-1 text-[0.65rem]", mine ? "text-primary-foreground/70" : "text-muted-foreground")}>
                     {formatDateTime(m.created_at)}
@@ -197,7 +239,7 @@ export function MessagesView() {
                 <ArrowLeft /> All conversations
               </Button>
               <div className="min-h-0 flex-1">
-                <Thread key={partner.user_id} partner={partner} meId={me.id} />
+                <Thread key={partner.user_id} partner={partner} meId={me.id} meRole={me.role} />
               </div>
             </div>
           ) : (
