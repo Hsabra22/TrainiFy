@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Clock, Dumbbell, Footprints, Moon, PencilLine, Utensils } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Dumbbell, Footprints, Moon, PencilLine, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MacroBar } from "@/components/shared/Macros";
 import { addDays, daysBetween, formatDate, formatTime, todayKey, toDateKey } from "@/lib/format";
@@ -23,7 +23,8 @@ const KINDS = {
     icon: Dumbbell,
     dot: "bg-primary",
     text: "text-primary",
-    tile: "bg-primary/[0.07] hover:bg-primary/[0.12]",
+    tile: "sm:bg-primary/[0.07] sm:hover:bg-primary/[0.12]",
+    chip: "bg-primary/10 text-primary",
     band: "from-primary/20 via-primary/5",
   },
   active_recovery: {
@@ -31,7 +32,8 @@ const KINDS = {
     icon: Footprints,
     dot: "bg-info",
     text: "text-info",
-    tile: "bg-info/[0.07] hover:bg-info/[0.12]",
+    tile: "sm:bg-info/[0.07] sm:hover:bg-info/[0.12]",
+    chip: "bg-info/10 text-info",
     band: "from-info/20 via-info/5",
   },
   rest: {
@@ -39,7 +41,8 @@ const KINDS = {
     icon: Moon,
     dot: "bg-muted-foreground/40",
     text: "text-muted-foreground",
-    tile: "bg-muted/60 hover:bg-muted",
+    tile: "sm:bg-muted/60 sm:hover:bg-muted",
+    chip: "bg-muted text-muted-foreground",
     band: "from-muted-foreground/15 via-muted-foreground/5",
   },
 } as const;
@@ -132,41 +135,66 @@ function MonthTile({
       onClick={onSelect}
       onDoubleClick={day ? onOpen : undefined}
       className={cn(
-        "group relative flex flex-col rounded-2xl p-1.5 text-left outline-none transition-all duration-200 sm:p-2.5",
-        compact ? "min-h-10 sm:min-h-12" : "min-h-16 sm:min-h-[7.25rem]",
+        "group relative flex flex-col items-center rounded-2xl py-1 text-left outline-none transition-all duration-200 sm:items-stretch sm:p-2.5",
+        compact ? "min-h-11 sm:min-h-12" : "min-h-14 sm:min-h-[7.25rem]",
         "focus-visible:ring-ring/60 focus-visible:ring-2",
-        day ? kind?.tile : "bg-transparent hover:bg-muted/40",
+        day ? kind?.tile : "sm:hover:bg-muted/40",
         !cell.inMonth && "opacity-40",
-        selected && "bg-card ring-primary z-10 shadow-[0_12px_32px_-12px] shadow-primary/40 ring-2 sm:-translate-y-0.5",
+        selected && "sm:bg-card sm:ring-primary z-10 sm:shadow-[0_12px_32px_-12px] sm:shadow-primary/40 sm:ring-2 sm:-translate-y-0.5",
       )}
     >
-      <span className="flex items-start justify-between gap-1">
-        {day && completion !== null && (isPast || isToday) ? (
-          <Ring value={completion} size={30}>
-            {dateNumber}
-          </Ring>
-        ) : (
-          dateNumber
-        )}
-        <span className="flex items-center gap-1 pt-1">
-          {missed && <span className="bg-destructive/70 size-1.5 rounded-full" title="Nothing logged" />}
-          {Icon && <Icon className={cn("hidden size-3.5 sm:block", kind?.text)} />}
-          {kind && <span className={cn("size-1.5 rounded-full sm:hidden", kind.dot)} />}
+      {/* phones: iOS-style date bubble + type dash */}
+      <span className="flex flex-col items-center gap-1 sm:hidden">
+        <span
+          className={cn(
+            "inline-flex size-9 items-center justify-center rounded-full text-[0.95rem] tabular-nums transition-all duration-200",
+            selected
+              ? "bg-primary text-primary-foreground font-semibold shadow-[0_8px_18px_-6px] shadow-primary/70"
+              : isToday
+                ? "text-primary ring-primary/60 font-bold ring-[1.5px]"
+                : day
+                  ? "text-foreground font-medium"
+                  : "text-muted-foreground/60 font-normal",
+          )}
+        >
+          {cell.date.getDate()}
         </span>
+        <span
+          className={cn(
+            "h-[3px] rounded-full transition-all",
+            !kind ? "w-0" : completion !== null && completion >= 1 ? "bg-success w-4" : missed ? "bg-destructive/70 w-4" : cn(kind.dot, "w-3"),
+          )}
+        />
       </span>
 
-      {day && (
-        <span className="mt-auto hidden min-w-0 sm:block">
-          <span className="line-clamp-2 text-[0.72rem] leading-tight font-semibold">{day.title || kind?.label}</span>
-          <span className="text-muted-foreground mt-0.5 block truncate text-[0.65rem] tabular-nums">
-            {day.workouts.length > 0 && (
-              <span className="hidden xl:inline">{day.workouts.reduce((n, w) => n + w.exercises.length, 0)} ex · </span>
-            )}
-            {day.target_calories ? `${compactKcal(day.target_calories)} kcal` : `${day.meals.length} meals`}
+      {/* tablet and up: rich tile */}
+      <span className="hidden h-full flex-1 flex-col sm:flex">
+        <span className="flex items-start justify-between gap-1">
+          {day && completion !== null && (isPast || isToday) ? (
+            <Ring value={completion} size={30}>
+              {dateNumber}
+            </Ring>
+          ) : (
+            dateNumber
+          )}
+          <span className="flex items-center gap-1 pt-1">
+            {missed && <span className="bg-destructive/70 size-1.5 rounded-full" title="Nothing logged" />}
+            {Icon && <Icon className={cn("size-3.5", kind?.text)} />}
           </span>
         </span>
-      )}
-      {isToday && <span className="bg-primary absolute inset-x-3 -bottom-px hidden h-0.5 rounded-full sm:block" />}
+        {day && (
+          <span className="mt-auto min-w-0">
+            <span className="line-clamp-2 text-[0.72rem] leading-tight font-semibold">{day.title || kind?.label}</span>
+            <span className="text-muted-foreground mt-0.5 block truncate text-[0.65rem] tabular-nums">
+              {day.workouts.length > 0 && (
+                <span className="hidden xl:inline">{day.workouts.reduce((n, w) => n + w.exercises.length, 0)} ex · </span>
+              )}
+              {day.target_calories ? `${compactKcal(day.target_calories)} kcal` : `${day.meals.length} meals`}
+            </span>
+          </span>
+        )}
+        {isToday && <span className="bg-primary absolute inset-x-3 -bottom-px h-0.5 rounded-full" />}
+      </span>
     </button>
   );
 }
@@ -326,84 +354,290 @@ function AgendaPanel({
 }
 
 /* ------------------------------------------------------------------------- */
-/* Week card                                                                  */
+/* Week schedule (time grid)                                                  */
 /* ------------------------------------------------------------------------- */
 
-function WeekCard({ cell, today, completion, done, dayHref, onSelectDay }: Targets & { cell: CalendarCell; today: string; completion: number | null; done: Set<string | null> }) {
-  const day = cell.day;
-  const isToday = cell.key === today;
-  const head = (
-    <div className="flex items-start justify-between">
-      <div>
-        <p className="text-muted-foreground text-[0.7rem] font-semibold tracking-[0.16em] uppercase">{WEEKDAYS[cell.date.getDay()]}</p>
-        <p className={cn("text-2xl font-bold tracking-tight tabular-nums", isToday && "text-primary")}>{cell.date.getDate()}</p>
+const HOUR_PX = 52;
+
+const toMinutes = (time: string) => {
+  const [h, m] = time.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+const minutesToTime = (minutes: number) => `${Math.floor(minutes / 60) % 24}:${String(minutes % 60).padStart(2, "0")}`;
+const hourLabel = (hour: number) => formatTime(`${hour}:00`).replace(":00", "");
+
+interface Block {
+  id: string;
+  kind: "workout" | "meal";
+  name: string;
+  meta: string;
+  start: number;
+  end: number;
+  done: boolean;
+  lane: number;
+  lanes: number;
+}
+
+/** Timed items of a day laid out in side-by-side lanes when they overlap. */
+function dayBlocks(day: ProgramDay, done: Set<string | null>): Block[] {
+  const items = [
+    ...day.workouts
+      .filter((w) => w.start_time)
+      .map((w) => {
+        const start = toMinutes(w.start_time!);
+        return {
+          id: w.id,
+          kind: "workout" as const,
+          name: w.name,
+          meta: `${w.exercises.length} exercise${w.exercises.length === 1 ? "" : "s"}`,
+          start,
+          end: w.end_time ? Math.max(toMinutes(w.end_time), start + 30) : start + 60,
+          done: done.has(w.id),
+        };
+      }),
+    ...day.meals
+      .filter((m) => m.meal_time)
+      .map((m) => {
+        const start = toMinutes(m.meal_time!);
+        return { id: m.id, kind: "meal" as const, name: m.name, meta: `${m.calories ?? 0} kcal`, start, end: start + 45, done: done.has(m.id) };
+      }),
+  ].sort((a, b) => a.start - b.start || b.end - a.end);
+
+  const out: Block[] = [];
+  let cluster: Block[] = [];
+  let laneEnds: number[] = [];
+  let clusterEnd = -1;
+  for (const item of items) {
+    if (cluster.length && item.start >= clusterEnd) {
+      out.push(...cluster.map((b) => ({ ...b, lanes: laneEnds.length })));
+      cluster = [];
+      laneEnds = [];
+    }
+    let lane = laneEnds.findIndex((end) => end <= item.start);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(item.end);
+    } else laneEnds[lane] = item.end;
+    cluster.push({ ...item, lane, lanes: 1 });
+    clusterEnd = Math.max(clusterEnd, item.end);
+  }
+  out.push(...cluster.map((b) => ({ ...b, lanes: laneEnds.length })));
+  return out;
+}
+
+const subscribeMinute = (callback: () => void) => {
+  const id = setInterval(callback, 30_000);
+  return () => clearInterval(id);
+};
+const nowMinutes = () => {
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
+};
+/** Current minute of the day on the client; null during server render. */
+const useNowMinutes = () => useSyncExternalStore(subscribeMinute, nowMinutes, () => null);
+
+const BLOCK_STYLES = {
+  workout: "bg-primary/[0.09] border-primary hover:bg-primary/[0.15]",
+  meal: "bg-warning/[0.09] border-warning hover:bg-warning/[0.16]",
+  done: "bg-success/[0.08] border-success text-muted-foreground hover:bg-success/[0.14]",
+};
+
+function WeekSchedule({
+  cells,
+  today,
+  cursorKey,
+  done,
+  completionOf,
+  onOpen,
+}: {
+  cells: CalendarCell[];
+  today: string;
+  cursorKey: string;
+  done: Set<string | null>;
+  completionOf: (day: ProgramDay | null) => number | null;
+  onOpen: (cell: CalendarCell) => void;
+}) {
+  const now = useNowMinutes();
+  const blocks = cells.map((cell) => (cell.day ? dayBlocks(cell.day, done) : []));
+  const all = blocks.flat();
+  const from = all.length ? Math.max(0, Math.floor(Math.min(...all.map((b) => b.start)) / 60) - 1) : 6;
+  const to = all.length ? Math.min(24, Math.ceil(Math.max(...all.map((b) => b.end)) / 60) + 1) : 22;
+  const hours = Array.from({ length: to - from }, (_, i) => from + i);
+  const columns = "grid grid-cols-[3.75rem_repeat(7,minmax(0,1fr))]";
+
+  return (
+    <div className="surface overflow-clip">
+      {/* day headers (overflow-clip, not hidden, so the sticky header still sticks) */}
+      <div className={cn(columns, "bg-card/95 sticky top-16 z-30 border-b backdrop-blur")}>
+        <div className="text-muted-foreground flex items-end justify-center pb-3 text-[0.6rem] font-semibold tracking-wider uppercase">
+          {formatDate(cells[0].key, { month: "short" })}
+        </div>
+        {cells.map((cell) => {
+          const day = cell.day;
+          const kind = day ? kindOf(day.day_type) : null;
+          const isToday = cell.key === today;
+          const completion = completionOf(day);
+          const totals = day ? dayTotals(day) : null;
+          const number = (
+            <span
+              className={cn(
+                "inline-flex size-8 items-center justify-center rounded-full text-base font-bold tabular-nums",
+                isToday ? "bg-primary text-primary-foreground shadow-[0_6px_14px_-4px] shadow-primary/60" : "text-foreground",
+              )}
+            >
+              {cell.date.getDate()}
+            </span>
+          );
+          return (
+            <button
+              key={cell.key}
+              type="button"
+              disabled={!day}
+              onClick={() => onOpen(cell)}
+              className={cn(
+                "group relative flex min-w-0 flex-col items-center gap-1.5 border-l px-1.5 pt-3.5 pb-3 text-center transition-colors",
+                day ? "hover:bg-muted/40" : "opacity-45",
+                cell.key === cursorKey && "bg-primary/[0.05]",
+              )}
+            >
+              <span className={cn("text-[0.62rem] font-semibold tracking-[0.18em] uppercase", isToday ? "text-primary" : "text-muted-foreground")}>
+                {WEEKDAYS[cell.date.getDay()]}
+              </span>
+              {day && completion !== null && cell.key <= today ? (
+                <Ring value={completion} size={40} stroke={2.5}>
+                  {number}
+                </Ring>
+              ) : (
+                <span className="inline-flex size-10 items-center justify-center">{number}</span>
+              )}
+              {kind && day ? (
+                <span className={cn("inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[0.62rem] font-semibold", kind.chip)}>
+                  <kind.icon className="size-3 shrink-0" aria-label={day.title || kind.label} />
+                  <span className="hidden truncate xl:inline">{day.title || kind.label}</span>
+                </span>
+              ) : (
+                <span className="text-muted-foreground text-[0.62rem]">Not in program</span>
+              )}
+              {totals && <span className="text-muted-foreground text-[0.62rem] tabular-nums">{compactKcal(totals.calories)} kcal</span>}
+              {cell.key === cursorKey && <span className="bg-primary absolute inset-x-4 bottom-0 h-0.5 rounded-full" />}
+            </button>
+          );
+        })}
       </div>
-      {day && completion !== null && cell.key <= today && (
-        <Ring value={completion} size={36} stroke={3}>
-          <span className="text-[0.6rem] font-bold tabular-nums">{Math.round(completion * 100)}</span>
-        </Ring>
-      )}
+
+      {/* time grid */}
+      <div className={cn(columns, "relative")} style={{ height: hours.length * HOUR_PX }}>
+        <div className="relative">
+          {hours.map(
+            (hour, i) =>
+              i > 0 && (
+                <span
+                  key={hour}
+                  className="text-muted-foreground absolute right-2.5 -translate-y-1/2 text-[0.62rem] font-medium whitespace-nowrap tabular-nums"
+                  style={{ top: i * HOUR_PX }}
+                >
+                  {hourLabel(hour)}
+                </span>
+              ),
+          )}
+        </div>
+        {cells.map((cell, col) => (
+          <div
+            key={cell.key}
+            className={cn(
+              "relative border-l",
+              cell.key === today && "bg-primary/[0.035]",
+              !cell.day && "bg-[repeating-linear-gradient(135deg,transparent_0_10px,var(--color-muted)_10px_11px)]",
+            )}
+          >
+            {hours.map((hour, i) => (
+              <span key={hour} className={cn("absolute inset-x-0 border-t", i === 0 ? "border-transparent" : "border-border/60")} style={{ top: i * HOUR_PX }} />
+            ))}
+            {blocks[col].map((block) => {
+              const top = ((block.start - from * 60) / 60) * HOUR_PX;
+              const height = Math.max(24, ((block.end - block.start) / 60) * HOUR_PX - 3);
+              const width = 100 / block.lanes;
+              const BlockIcon = block.done ? Check : block.kind === "workout" ? Dumbbell : Utensils;
+              return (
+                <button
+                  key={block.id}
+                  type="button"
+                  onClick={() => onOpen(cell)}
+                  title={`${block.name} · ${formatTime(minutesToTime(block.start))} · ${block.meta}`}
+                  className={cn(
+                    "absolute z-10 overflow-hidden rounded-lg border-l-[3px] px-1.5 py-1 text-left shadow-[0_1px_2px] shadow-black/5 transition-all hover:z-20 hover:shadow-md",
+                    BLOCK_STYLES[block.done ? "done" : block.kind],
+                  )}
+                  style={{ top: top + 1.5, height, left: `calc(${block.lane * width}% + 3px)`, width: `calc(${width}% - 6px)` }}
+                >
+                  <span className={cn("flex items-center gap-1 text-[0.7rem] leading-tight font-semibold", block.done && "line-through decoration-1")}>
+                    <BlockIcon className={cn("size-3 shrink-0", block.done ? "text-success" : block.kind === "workout" ? "text-primary" : "text-warning")} />
+                    <span className="truncate">{block.name}</span>
+                  </span>
+                  {height >= 34 && (
+                    <span className="text-muted-foreground mt-0.5 block truncate text-[0.62rem] tabular-nums">
+                      {formatTime(minutesToTime(block.start))}
+                      {height >= 48 ? ` – ${formatTime(minutesToTime(block.end))}` : ""} · {block.meta}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            {cell.key === today && now !== null && now >= from * 60 && now <= to * 60 && (
+              <span className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: ((now - from * 60) / 60) * HOUR_PX }} aria-hidden>
+                <span className="bg-destructive -ml-[5px] size-2.5 rounded-full ring-2 ring-[var(--card)]" />
+                <span className="bg-destructive h-[1.5px] flex-1" />
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
-  if (!day)
-    return (
-      <div className="border-border/80 rounded-2xl border border-dashed p-4 opacity-60">
-        {head}
-        <p className="text-muted-foreground mt-3 text-xs">Outside this program</p>
-      </div>
-    );
+}
 
-  const kind = kindOf(day.day_type);
-  const totals = dayTotals(day);
-  const body = (
-    <>
-      <span className={cn("absolute inset-x-0 top-0 h-1", kind.dot)} />
-      {head}
-      <p className="mt-2 line-clamp-2 text-sm leading-snug font-semibold sm:mt-3 sm:min-h-[2.5rem]">{day.title || kind.label}</p>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 sm:mt-3 sm:block sm:space-y-2">
-        {day.workouts.length === 0 ? (
-          <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-            <kind.icon className="size-3.5" /> {kind.label}
-          </p>
-        ) : (
-          day.workouts.map((w) => (
-            <p key={w.id} className={cn("flex items-center gap-1.5 text-xs", done.has(w.id) && "text-muted-foreground line-through")}>
-              {done.has(w.id) ? <Check className="text-success size-3.5 shrink-0" /> : <Dumbbell className="text-primary size-3.5 shrink-0" />}
-              <span className="truncate font-medium">{w.name}</span>
-            </p>
-          ))
-        )}
-        {day.workouts[0]?.start_time && (
-          <p className="text-muted-foreground flex items-center gap-1.5 text-xs tabular-nums">
-            <Clock className="size-3.5" /> {formatTime(day.workouts[0].start_time)}
-          </p>
-        )}
-        <p className="text-muted-foreground flex items-center gap-1.5 text-xs tabular-nums">
-          <Utensils className="size-3.5 shrink-0" />
-          <span className="truncate">
-            {compactKcal(totals.calories)} kcal<span className="hidden 2xl:inline"> · {day.meals.length} meals</span>
-          </span>
-        </p>
-      </div>
-    </>
+/** Phones: a 7-day strip; the selected day's agenda renders below it. */
+function WeekStrip({ cells, today, cursorKey, completionOf, onPick }: {
+  cells: CalendarCell[];
+  today: string;
+  cursorKey: string;
+  completionOf: (day: ProgramDay | null) => number | null;
+  onPick: (cell: CalendarCell) => void;
+}) {
+  return (
+    <div className="surface grid grid-cols-7 gap-1 p-1.5">
+      {cells.map((cell) => {
+        const selected = cell.key === cursorKey;
+        const isToday = cell.key === today;
+        const kind = cell.day ? kindOf(cell.day.day_type) : null;
+        const completion = completionOf(cell.day);
+        return (
+          <button
+            key={cell.key}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onPick(cell)}
+            className={cn(
+              "flex flex-col items-center gap-1.5 rounded-2xl py-3 transition-all duration-200",
+              selected ? "bg-primary text-primary-foreground shadow-[0_10px_22px_-10px] shadow-primary/80" : "active:bg-muted",
+              !cell.day && !selected && "opacity-40",
+            )}
+          >
+            <span className={cn("text-[0.6rem] font-semibold tracking-wider uppercase", selected ? "text-primary-foreground/75" : "text-muted-foreground")}>
+              {WEEKDAYS[cell.date.getDay()]}
+            </span>
+            <span className={cn("text-lg leading-none font-bold tabular-nums", !selected && isToday && "text-primary")}>{cell.date.getDate()}</span>
+            <span
+              className={cn(
+                "h-[3px] w-3 rounded-full",
+                !kind ? "bg-transparent" : selected ? "bg-primary-foreground/80" : completion !== null && completion >= 1 ? "bg-success" : kind.dot,
+              )}
+            />
+          </button>
+        );
+      })}
+    </div>
   );
-  const className = cn(
-    "surface relative block overflow-hidden p-4 pt-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-16px] hover:shadow-primary/40",
-    isToday && "ring-primary ring-2",
-  );
-  if (onSelectDay)
-    return (
-      <button type="button" className={className} onClick={() => onSelectDay(day)}>
-        {body}
-      </button>
-    );
-  if (dayHref)
-    return (
-      <Link className={className} href={dayHref(day)}>
-        {body}
-      </Link>
-    );
-  return <div className={className}>{body}</div>;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -499,6 +733,7 @@ export function ProgramCalendar({
         : formatDate(cursorKey, { weekday: "long", day: "numeric" });
   const subtitle = view === "day" ? formatDate(cursorKey, { month: "long", year: "numeric" }) : formatDate(cursorKey, { year: "numeric" });
 
+  const weekCells = view === "week" ? buildWeek(cursor, program.days, firstWeekday) : [];
   const monthCells = view === "month" ? buildMonthGrid(cursor, program.days, firstWeekday) : [];
   // 6x7 grid, minus trailing rows that belong entirely to the next month
   const monthRows = Array.from({ length: monthCells.length / 7 }, (_, row) => monthCells.slice(row * 7, row * 7 + 7)).filter((row) =>
@@ -596,8 +831,8 @@ export function ProgramCalendar({
       {view === "month" && (
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="surface p-2.5 sm:p-4">
-            <div className="grid grid-cols-[1.25rem_repeat(7,minmax(0,1fr))] gap-1 sm:grid-cols-[2rem_repeat(7,minmax(0,1fr))] sm:gap-2">
-              <span />
+            <div className="grid grid-cols-[repeat(7,minmax(0,1fr))] gap-x-0.5 gap-y-1 sm:grid-cols-[2rem_repeat(7,minmax(0,1fr))] sm:gap-2">
+              <span className="hidden sm:block" />
               {weekdayOrder.map((weekday) => (
                 <div
                   key={weekday}
@@ -616,7 +851,7 @@ export function ProgramCalendar({
               role="group"
               aria-label="Program month"
               onKeyDown={onGridKey}
-              className="grid grid-cols-[1.25rem_repeat(7,minmax(0,1fr))] gap-1 sm:grid-cols-[2rem_repeat(7,minmax(0,1fr))] sm:gap-2"
+              className="grid grid-cols-[repeat(7,minmax(0,1fr))] gap-x-0.5 gap-y-1 sm:grid-cols-[2rem_repeat(7,minmax(0,1fr))] sm:gap-2"
             >
               {monthRows.map((row) => {
                 const week = row.find((cell) => cell.day)?.day?.week_number;
@@ -625,7 +860,7 @@ export function ProgramCalendar({
                   <span
                     key={`${row[0].key}-w`}
                     className={cn(
-                      "flex items-center justify-center text-[0.6rem] font-bold tracking-wider [writing-mode:vertical-rl] sm:text-[0.65rem]",
+                      "hidden items-center justify-center text-[0.65rem] font-bold tracking-wider [writing-mode:vertical-rl] sm:flex",
                       week ? "text-primary/70" : "text-transparent",
                     )}
                     aria-hidden
@@ -654,7 +889,7 @@ export function ProgramCalendar({
                 </span>
               ))}
               {completion && (
-                <span className="inline-flex items-center gap-1.5">
+                <span className="hidden items-center gap-1.5 sm:inline-flex">
                   <Ring value={0.66} size={14} stroke={2} /> Completion
                 </span>
               )}
@@ -677,11 +912,33 @@ export function ProgramCalendar({
       )}
 
       {view === "week" && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-          {buildWeek(cursor, program.days, firstWeekday).map((cell) => (
-            <WeekCard key={cell.key} cell={cell} today={today} completion={completionOf(cell.day)} done={done} dayHref={dayHref} onSelectDay={onSelectDay} />
-          ))}
-        </div>
+        <>
+          <div className="hidden md:block">
+            <WeekSchedule
+              cells={weekCells}
+              today={today}
+              cursorKey={cursorKey}
+              done={done}
+              completionOf={completionOf}
+              onOpen={(cell) => {
+                setCursor(cell.date);
+                open(cell.day);
+              }}
+            />
+          </div>
+          <div className="space-y-4 md:hidden">
+            <WeekStrip cells={weekCells} today={today} cursorKey={cursorKey} completionOf={completionOf} onPick={(cell) => setCursor(cell.date)} />
+            <AgendaPanel
+              dateKey={cursorKey}
+              day={selectedDay}
+              program={program}
+              done={done}
+              completion={completionOf(selectedDay)}
+              dayHref={dayHref}
+              onSelectDay={onSelectDay}
+            />
+          </div>
+        </>
       )}
 
       {view === "day" &&
